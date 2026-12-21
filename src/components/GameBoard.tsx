@@ -1178,7 +1178,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               <Dice3D
                 dice={state.dice}
                 rolling={rolling}
-                size="11.4cqw"
+                size="17.1cqw"
                 clickable={
                   isMyTurn &&
                   !rolling &&

@@ -9,6 +9,7 @@ import {
   Minimize2,
   Send,
   Settings,
+  Volume1,
   Volume2,
   VolumeX,
   X,
@@ -25,10 +26,14 @@ interface LeftSidebarProps {
   localPlayerId: string;
   chat: ChatMessage[];
   muted: boolean;
+  volume: number;
+  chatMuted: boolean;
   zoomed: boolean;
   isFullscreen: boolean;
   onGoHome: () => void;
   onToggleMute: () => void;
+  onVolumeChange: (volume: number) => void;
+  onToggleChatMute: () => void;
   onToggleZoom: () => void;
   onToggleFullscreen: () => void;
   onOpenRules: () => void;
@@ -49,10 +54,14 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   localPlayerId,
   chat,
   muted,
+  volume,
+  chatMuted,
   zoomed,
   isFullscreen,
   onGoHome,
   onToggleMute,
+  onVolumeChange,
+  onToggleChatMute,
   onToggleZoom,
   onToggleFullscreen,
   onOpenRules,
@@ -61,9 +70,11 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
 }) => {
   const [copied, setCopied] = useState(false);
   const [showAd, setShowAd] = useState(true);
-  const [chatMuted, setChatMuted] = useState(false);
+  const [showVolumePopover, setShowVolumePopover] = useState(false);
   const [chatCollapsed, setChatCollapsed] = useState(false);
   const [draft, setDraft] = useState('');
+
+  const VolumeIcon = muted || volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
 
   const shareUrl =
     typeof window !== 'undefined'
@@ -145,14 +156,73 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
           >
             <HelpCircle size={17} />
           </button>
-          <button
-            type="button"
-            onClick={onToggleMute}
-            title={muted ? 'Unmute game audio' : 'Mute game audio'}
-            style={{ background: 'transparent', border: 'none', color: 'inherit', cursor: 'pointer', padding: 3 }}
-          >
-            {muted ? <VolumeX size={17} /> : <Volume2 size={17} />}
-          </button>
+          <div style={{ position: 'relative', display: 'inline-flex' }}>
+            <button
+              type="button"
+              onClick={() => setShowVolumePopover((v) => !v)}
+              title={muted ? 'Audio muted (click for volume)' : `Volume ${Math.round(volume * 100)}%`}
+              aria-label="Volume"
+              style={{ background: 'transparent', border: 'none', color: 'inherit', cursor: 'pointer', padding: 3 }}
+            >
+              <VolumeIcon size={17} />
+            </button>
+            {showVolumePopover && (
+              <div
+                style={{
+                  position: 'absolute',
+                  top: 'calc(100% + 8px)',
+                  right: 0,
+                  zIndex: 50,
+                  background: '#221636',
+                  border: '1px solid rgba(255,255,255,0.12)',
+                  borderRadius: 10,
+                  padding: '10px 12px',
+                  boxShadow: '0 10px 28px rgba(0,0,0,0.45)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  minWidth: 185,
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={onToggleMute}
+                  title={muted ? 'Unmute game audio' : 'Mute game audio'}
+                  style={{
+                    background: 'transparent',
+                    border: 'none',
+                    color: muted ? '#f87171' : '#e2dbf5',
+                    cursor: 'pointer',
+                    padding: 2,
+                    display: 'inline-flex',
+                  }}
+                >
+                  <VolumeIcon size={16} />
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={muted ? 0 : volume}
+                  aria-label="Game volume"
+                  onChange={(e) => onVolumeChange(Number(e.target.value))}
+                  style={{ flex: 1, accentColor: '#8b5cf6', cursor: 'pointer' }}
+                />
+                <span
+                  style={{
+                    fontSize: 11.5,
+                    color: '#bfb4da',
+                    minWidth: 32,
+                    textAlign: 'right',
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                >
+                  {muted ? '0%' : `${Math.round(volume * 100)}%`}
+                </span>
+              </div>
+            )}
+          </div>
           <button
             type="button"
             onClick={onToggleZoom}
@@ -328,9 +398,15 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#7e709e' }}>
             <button
               type="button"
-              onClick={() => setChatMuted(!chatMuted)}
-              title={chatMuted ? 'Unmute chat' : 'Mute chat'}
-              style={{ background: 'transparent', border: 'none', color: 'inherit', cursor: 'pointer', padding: 2 }}
+              onClick={onToggleChatMute}
+              title={chatMuted ? 'Unmute chat notifications' : 'Mute chat notifications'}
+              style={{
+                background: 'transparent',
+                border: 'none',
+                color: chatMuted ? '#f87171' : 'inherit',
+                cursor: 'pointer',
+                padding: 2,
+              }}
             >
               {chatMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}
             </button>

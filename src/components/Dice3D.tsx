@@ -52,8 +52,8 @@ function randomUnitAxis(): THREE.Vector3 {
   return v.normalize();
 }
 
-function createDieFaceTexture(value: number): THREE.CanvasTexture {
-  const size = 256;
+function createDieFaceTexture(value: number, maxAnisotropy = 4): THREE.CanvasTexture {
+  const size = 512;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -61,14 +61,14 @@ function createDieFaceTexture(value: number): THREE.CanvasTexture {
 
   const grad = ctx.createLinearGradient(0, 0, size, size);
   grad.addColorStop(0, '#ffffff');
-  grad.addColorStop(0.62, '#f5f1fc');
-  grad.addColorStop(1, '#e0d9ee');
+  grad.addColorStop(0.7, '#fafbff');
+  grad.addColorStop(1, '#eef2f8');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
 
   const pips = FACE_PIPS[value] ?? FACE_PIPS[1];
-  const spread = 56;
-  const radius = 23.5;
+  const spread = 114;
+  const radius = 47;
 
   for (const [nx, ny] of pips) {
     const cx = size / 2 + nx * spread;
@@ -76,18 +76,21 @@ function createDieFaceTexture(value: number): THREE.CanvasTexture {
 
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    ctx.fillStyle = '#151022';
+    ctx.fillStyle = '#111827';
     ctx.fill();
 
     ctx.beginPath();
-    ctx.arc(cx - 2, cy - 2, radius * 0.86, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-    ctx.lineWidth = 2;
+    ctx.arc(cx - 3, cy - 3, radius * 0.86, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+    ctx.lineWidth = 3;
     ctx.stroke();
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
   return tex;
 }
@@ -172,7 +175,7 @@ export const Dice3D: React.FC<Dice3DProps> = ({
     } catch {
       return;
     }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 3));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -190,27 +193,30 @@ export const Dice3D: React.FC<Dice3DProps> = ({
     const ro = new ResizeObserver(resize);
     ro.observe(container);
 
-    const ambient = new THREE.AmbientLight(0xffffff, 1.35);
+    const ambient = new THREE.AmbientLight(0xffffff, 1.65);
     scene.add(ambient);
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.65);
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0xe8edf5, 1.15);
+    scene.add(hemiLight);
+
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.35);
     keyLight.position.set(3.5, 5.5, 6);
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0xc4b5fd, 0.65);
-    rimLight.position.set(-4, -2, 3);
+    const rimLight = new THREE.DirectionalLight(0xf8fafc, 0.55);
+    rimLight.position.set(-4, -2, 4);
     scene.add(rimLight);
 
-    const geometry = new RoundedBoxGeometry(1.42, 1.42, 1.42, 4, 0.22);
-    const textures = BOX_FACE_VALUES.map((val) => createDieFaceTexture(val));
+    const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1);
+    const geometry = new RoundedBoxGeometry(1.42, 1.42, 1.42, 5, 0.2);
+    const textures = BOX_FACE_VALUES.map((val) => createDieFaceTexture(val, maxAniso));
     const materials = textures.map(
       (map) =>
-        new THREE.MeshPhysicalMaterial({
+        new THREE.MeshStandardMaterial({
           map,
-          roughness: 0.22,
-          metalness: 0.02,
-          clearcoat: 0.65,
-          clearcoatRoughness: 0.14,
+          color: 0xffffff,
+          roughness: 0.34,
+          metalness: 0.0,
         })
     );
 

@@ -95,7 +95,9 @@ export function App() {
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [selectedTile, setSelectedTile] = useState<TileDefinition | null>(null);
 
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(() => sound.muted);
+  const [volume, setVolume] = useState(() => sound.volume);
+  const [chatMuted, setChatMuted] = useState(() => sound.chatMuted);
   const [zoomed, setZoomed] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isMobile, setIsMobile] = useState(() =>
@@ -134,6 +136,16 @@ export function App() {
   const broadcasterRef = useRef<ReturnType<typeof createRoomBroadcaster> | null>(null);
   const prevPositionsRef = useRef<Record<string, number>>({});
   const glideTimerRef = useRef<number | null>(null);
+  const prevSoundSnapRef = useRef<{
+    roomId: string | null;
+    phase: GameState['phase'];
+    playerIds: string[];
+    bankruptedIds: Set<string>;
+    prisonIds: Set<string>;
+    currentPlayerId: string | null;
+    chatCount: number;
+    urgentFiredForTurnKey: string | null;
+  } | null>(null);
 
   // Sync URL hash changes
   useEffect(() => {
@@ -262,9 +274,27 @@ export function App() {
       setRolling(false);
       setRollingDice(null);
       commitState((prev) => {
+        const prevPlayer = prev.players[prev.currentPlayerIndex];
+        const prevCash = prevPlayer?.cash ?? 0;
+        const wasInPrison = Boolean(prevPlayer?.inPrison);
         const next = applyDiceRoll(prev, forced);
-        if (next.activeCardPopup) sound.playCard();
-        else if (next.pendingDebt || next.players[next.currentPlayerIndex]?.inPrison) sound.playAlert();
+        const nextPlayer = next.players.find((p) => p.id === prevPlayer?.id);
+        const cashDelta = (nextPlayer?.cash ?? 0) - prevCash;
+
+        // Play landing outcome sound 300ms after dice settle (matching aspal.io)
+        window.setTimeout(() => {
+          if (next.activeCardPopup) {
+            sound.playCard();
+          } else if (next.pendingDebt || (!wasInPrison && nextPlayer?.inPrison)) {
+            sound.playPrisonIn();
+          } else if (wasInPrison && nextPlayer && !nextPlayer.inPrison) {
+            sound.playPrisonOut();
+          } else if (cashDelta > 0) {
+            sound.playPassGo();
+          } else if (cashDelta < 0) {
+            sound.playPayment();
+          }
+        }, 300);
         return next;
       });
     }, 840);
@@ -429,10 +459,115 @@ export function App() {
     }
   }, [gameState, localPlayerId, commitState, glidingMove, rolling]);
 
+  // State-driven audio cues matching aspal.io (join/leave, start, win/lose, turn, timer<5s, bankrupt, prison, chat)
+  useEffect(() => {
+    if (!gameState) {
+      prevSoundSnapRef.current = null;
+      return;
+    }
+
+    const currentPlayer = gameState.players[gameState.currentPlayerIndex] ?? null;
+    const playerIds = gameState.players.map((p) => p.id);
+    const bankruptedIds = new Set(gameState.players.filter((p) => p.bankrupted).map((p) => p.id));
+    const prisonIds = new Set(gameState.players.filter((p) => p.inPrison).map((p) => p.id));
+    const turnKey = `${gameState.currentPlayerIndex}-${currentPlayer?.id ?? 'none'}-${gameState.hasRolledThisTurn}`;
+    const prev = prevSoundSnapRef.current;
+
+    if (!prev || prev.roomId !== gameState.roomId) {
+      prevSoundSnapRef.current = {
+        roomId: gameState.roomId,
+        phase: gameState.phase,
+        playerIds,
+        bankruptedIds,
+        prisonIds,
+        currentPlayerId: currentPlayer?.id ?? null,
+        chatCount: gameState.chat.length,
+        urgentFiredForTurnKey: null,
+      };
+      return;
+    }
+
+    // Lobby / game lifecycle
+    if (prev.phase === 'lobby' && gameState.phase !== 'lobby') {
+      sound.playGameStart();
+    } else if (prev.phase !== 'game_over' && gameState.phase === 'game_over') {
+      const winnerPlayer = gameState.players.find((p) => !p.bankrupted);
+      if (winnerPlayer?.id === localPlayerId) sound.playWin();
+      else sound.playLose();
+    }
+
+    // Player join / leave
+    const joinedCount = playerIds.filter((id) => !prev.playerIds.includes(id)).length;
+    const leftCount = prev.playerIds.filter((id) => !playerIds.includes(id)).length;
+    if (joinedCount > 0) sound.playPlayerJoin();
+    else if (leftCount > 0) sound.playPlayerLeave();
+
+    // Newly bankrupted player
+    for (const id of bankruptedIds) {
+      if (!prev.bankruptedIds.has(id)) {
+        sound.playBankrupt();
+        break;
+      }
+    }
+
+    // Turn switched to local player
+    if (
+      gameState.phase !== 'lobby' &&
+      gameState.phase !== 'game_over' &&
+      currentPlayer?.id === localPlayerId &&
+      prev.currentPlayerId !== localPlayerId
+    ) {
+      sound.playTurnStart();
+    }
+
+    // Turn timer urgent warning (< 5s, once per turn)
+    let nextUrgentKey = prev.urgentFiredForTurnKey;
+    if (
+      gameState.phase !== 'lobby' &&
+      gameState.phase !== 'game_over' &&
+      gameState.turnSecondsLeft > 0 &&
+      gameState.turnSecondsLeft <= 5 &&
+      prev.urgentFiredForTurnKey !== turnKey
+    ) {
+      sound.playTimerUrgent();
+      nextUrgentKey = turnKey;
+    }
+
+    // Incoming / outgoing chat messages
+    if (gameState.chat.length > prev.chatCount) {
+      const latest = gameState.chat[gameState.chat.length - 1];
+      if (latest?.senderId === localPlayerId) sound.playChatOut();
+      else sound.playChatIn();
+    }
+
+    prevSoundSnapRef.current = {
+      roomId: gameState.roomId,
+      phase: gameState.phase,
+      playerIds,
+      bankruptedIds,
+      prisonIds,
+      currentPlayerId: currentPlayer?.id ?? null,
+      chatCount: gameState.chat.length,
+      urgentFiredForTurnKey: nextUrgentKey,
+    };
+  }, [gameState, localPlayerId]);
+
   const handleToggleMute = () => {
     const nextMuted = !muted;
     sound.muted = nextMuted;
     setMuted(nextMuted);
+  };
+
+  const handleVolumeChange = (nextVol: number) => {
+    sound.volume = nextVol;
+    setVolume(sound.volume);
+    setMuted(sound.muted);
+  };
+
+  const handleToggleChatMute = () => {
+    const nextChatMuted = !chatMuted;
+    sound.chatMuted = nextChatMuted;
+    setChatMuted(nextChatMuted);
   };
 
   const handleSaveProfileName = (name: string) => {
@@ -542,6 +677,8 @@ export function App() {
           localPlayerId={localPlayerId}
           chat={gameState.chat}
           muted={muted}
+          volume={volume}
+          chatMuted={chatMuted}
           zoomed={zoomed}
           isFullscreen={isFullscreen}
           onGoHome={() => {
@@ -550,6 +687,8 @@ export function App() {
             setGameState(null);
           }}
           onToggleMute={handleToggleMute}
+          onVolumeChange={handleVolumeChange}
+          onToggleChatMute={handleToggleChatMute}
           onToggleZoom={() => setZoomed(!zoomed)}
           onToggleFullscreen={handleToggleFullscreen}
           onOpenRules={() => setShowRulesModal(true)}
@@ -578,7 +717,6 @@ export function App() {
           selectedTile={selectedTile}
           onSelectTile={setSelectedTile}
           onStartGame={() => {
-            sound.playTurnStart();
             commitState((prev) => startGame(prev));
           }}
           onRollDice={handleRollDice}
@@ -588,29 +726,31 @@ export function App() {
           }}
           onSkipOrAuction={() => commitState((prev) => skipBuyOrStartAuction(prev))}
           onAuctionBid={(amt) => {
-            sound.playCash();
+            sound.playBid();
             commitState((prev) => placeAuctionBid(prev, localPlayerId, amt));
           }}
           onAuctionPass={() => commitState((prev) => passAuction(prev, localPlayerId))}
           onPayPrison={() => {
-            sound.playCash();
+            sound.playPrisonOut();
             commitState((prev) => payOutOfPrison(prev));
           }}
           onUsePardon={() => {
-            sound.playCard();
+            sound.playPrisonOut();
             commitState((prev) => usePardonCard(prev));
           }}
           onEndTurn={() => commitState((prev) => endTurn(prev))}
           onBuildHouse={(idx) => {
-            sound.playBuy();
+            sound.playUpgrade();
             commitState((prev) => buildHouse(prev, idx, localPlayerId));
           }}
           onSellHouse={(idx) => {
-            sound.playCash();
+            sound.playDowngrade();
             commitState((prev) => sellHouse(prev, idx, localPlayerId));
           }}
           onToggleMortgage={(idx) => {
-            sound.playCash();
+            const wasMortgaged = Boolean(gameState.properties[idx]?.mortgaged);
+            if (wasMortgaged) sound.playUnmortgage();
+            else sound.playMortgage();
             commitState((prev) => toggleMortgage(prev, idx, localPlayerId));
           }}
           onResolveDebt={() => commitState((prev) => resolvePendingDebt(prev))}
@@ -660,7 +800,10 @@ export function App() {
             setInspectingTradeId(id);
             setShowTradeModal(true);
           }}
-          onCancelTrade={(id) => commitState((prev) => cancelTradeOffer(prev, id))}
+          onCancelTrade={(id) => {
+            sound.playTradeDecline();
+            commitState((prev) => cancelTradeOffer(prev, id));
+          }}
           onSelectProperty={(tile) => setSelectedTile(tile)}
         />
       )}
@@ -678,7 +821,7 @@ export function App() {
         <BankruptModal
           onCancel={() => setShowBankruptModal(false)}
           onConfirm={() => {
-            sound.playAlert();
+            sound.playBankrupt();
             setShowBankruptModal(false);
             commitState((prev) => declareBankruptcy(prev, localPlayerId));
           }}
@@ -694,7 +837,9 @@ export function App() {
             setShowTradeModal(false);
             setInspectingTradeId(null);
           }}
-          onSendTrade={(params) =>
+          onSendTrade={(params) => {
+            if (params.toPlayerId === localPlayerId) sound.playTradeNew();
+            else sound.playTradeNewOthers();
             commitState((prev) =>
               createTradeOffer(prev, {
                 fromPlayerId: localPlayerId,
@@ -703,10 +848,11 @@ export function App() {
                 request: { cash: params.requestCash, propertyIndices: params.requestProperties },
                 note: params.note,
               })
-            )
-          }
+            );
+          }}
           onRespondTrade={(tradeId, accept) => {
-            if (accept) sound.playCash();
+            if (accept) sound.playTradeAccept();
+            else sound.playTradeDecline();
             commitState((prev) => respondToTrade(prev, tradeId, accept));
           }}
         />
