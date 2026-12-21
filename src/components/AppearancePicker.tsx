@@ -26,12 +26,14 @@ export const AppearancePicker: React.FC<AppearancePickerProps> = ({
     <div
       style={{
         flex: 1,
+        minHeight: 0,
         height: '100%',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'space-between',
-        padding: '48px 20px 28px',
+        padding: '16px 12px',
+        overflow: 'hidden',
       }}
     >
       <div />

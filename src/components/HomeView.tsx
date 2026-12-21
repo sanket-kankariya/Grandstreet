@@ -181,7 +181,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <Dice3D dice={[6, 5]} single size={84} />
         </div>
 
-        <div className="grandstreet-wordmark" style={{ fontSize: 48 }}>
+        <div className="grandstreet-wordmark" style={{ fontSize: 'clamp(28px, 8.5vw, 48px)' }}>
           <span className="brand-main">GRANDSTREET</span>
           <span className="brand-io">.IO</span>
         </div>

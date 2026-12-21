@@ -26,9 +26,11 @@ interface LeftSidebarProps {
   chat: ChatMessage[];
   muted: boolean;
   zoomed: boolean;
+  isFullscreen: boolean;
   onGoHome: () => void;
   onToggleMute: () => void;
   onToggleZoom: () => void;
+  onToggleFullscreen: () => void;
   onOpenRules: () => void;
   onOpenSettingsModal: () => void;
   onSendChat: (text: string) => void;
@@ -48,9 +50,11 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   chat,
   muted,
   zoomed,
+  isFullscreen,
   onGoHome,
   onToggleMute,
   onToggleZoom,
+  onToggleFullscreen,
   onOpenRules,
   onOpenSettingsModal,
   onSendChat,
@@ -156,6 +160,15 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
             style={{ background: 'transparent', border: 'none', color: 'inherit', cursor: 'pointer', padding: 3 }}
           >
             {zoomed ? <ZoomOut size={17} /> : <ZoomIn size={17} />}
+          </button>
+          <button
+            type="button"
+            onClick={onToggleFullscreen}
+            title={isFullscreen ? 'Exit full screen' : 'Go full screen'}
+            aria-label={isFullscreen ? 'Exit full screen' : 'Go full screen'}
+            style={{ background: 'transparent', border: 'none', color: 'inherit', cursor: 'pointer', padding: 3 }}
+          >
+            {isFullscreen ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
           </button>
         </div>
       </div>

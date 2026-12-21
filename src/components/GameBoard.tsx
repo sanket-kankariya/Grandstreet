@@ -85,22 +85,42 @@ function formatTimer(sec: number): string {
   return `${m}:${s < 10 ? '0' : ''}${s}`;
 }
 
-function getTileCenterCoords(tileIndex: number, sideCount: number): { x: number; y: number } {
-  const { row, col } = getTilePlacement(tileIndex, sideCount);
+function getTileCenterCoords(
+  tileIndex: number,
+  sideCount: number,
+  inPrison = false
+): { x: number; y: number } {
+  const { row, col, edge } = getTilePlacement(tileIndex, sideCount);
   const total = sideCount + 2.96;
   const centerOfTrack = (track: number) => {
     if (track === 1) return 0.74;
     if (track === sideCount + 2) return total - 0.74;
     return 1.48 + (track - 2) + 0.5;
   };
+  if (edge === 'corner-tr') {
+    if (inPrison) {
+      return {
+        x: ((total - 0.53) / total) * 100,
+        y: (0.94 / total) * 100,
+      };
+    }
+    return {
+      x: ((total - 0.74) / total) * 100,
+      y: (0.24 / total) * 100,
+    };
+  }
   return {
     x: (centerOfTrack(col) / total) * 100,
     y: (centerOfTrack(row) / total) * 100,
   };
 }
 
-function getTileCenterPercent(tileIndex: number, sideCount: number): { left: string; top: string } {
-  const { x, y } = getTileCenterCoords(tileIndex, sideCount);
+function getTileCenterPercent(
+  tileIndex: number,
+  sideCount: number,
+  inPrison = false
+): { left: string; top: string } {
+  const { x, y } = getTileCenterCoords(tileIndex, sideCount, inPrison);
   return { left: `${x}%`, top: `${y}%` };
 }
 
@@ -245,8 +265,8 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     const el = glidingTokenRef.current;
     const waypoints = glidingMove.flyDirect
       ? [
-          getTileCenterCoords(glidingMove.from, board.sideCount),
-          getTileCenterCoords(glidingMove.to, board.sideCount),
+          getTileCenterCoords(glidingMove.from, board.sideCount, false),
+          getTileCenterCoords(glidingMove.to, board.sideCount, true),
         ]
       : getBoardPathWaypoints(glidingMove.from, glidingMove.to, board.sideCount);
     if (waypoints.length < 2) return;
@@ -328,7 +348,12 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   const sideLabelLen = isWorldwide ? '6.0cqw' : '7.0cqw';
   const tokenSize = isWorldwide ? '2.7cqw' : '3.15cqw';
 
-  const renderPlayersOnTile = (tileIndex: number, inPrisonBox?: boolean) => {
+  const renderPlayersOnTile = (
+    tileIndex: number,
+    inPrisonBox?: boolean,
+    containerStyle?: React.CSSProperties,
+    zIndex = 12
+  ) => {
     const tokens = activePlayers.filter((p) => {
       if (glidingMove?.playerId === p.id) return false;
       if (p.position !== tileIndex) return false;
@@ -350,7 +375,8 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           flexWrap: 'wrap',
           gap: '0.25cqw',
           pointerEvents: 'none',
-          zIndex: 12,
+          zIndex,
+          ...containerStyle,
         }}
       >
         {tokens.map((p) => (
@@ -459,51 +485,103 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             zIndex: 4,
           }}
         >
-          <span
+          {/* Passing By outer strip above the prison cell */}
+          <div
             style={{
               position: 'absolute',
-              top: '0.5cqw',
+              top: 0,
               left: 0,
               right: 0,
-              textAlign: 'center',
-              fontSize: '1.15cqw',
-              color: '#b8abd2',
-              fontWeight: 600,
+              height: '28%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              pointerEvents: 'none',
             }}
           >
-            Passing by
-          </span>
+            <span
+              style={{
+                fontSize: '0.95cqw',
+                color: '#b8abd2',
+                fontWeight: 700,
+                letterSpacing: '0.04em',
+                textTransform: 'uppercase',
+                opacity: 0.85,
+              }}
+            >
+              Passing by
+            </span>
+          </div>
+          {renderPlayersOnTile(
+            tile.index,
+            false,
+            {
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 'auto',
+              height: '29%',
+              padding: '0.15cqw 0.35cqw',
+              gap: '0.18cqw',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexWrap: 'nowrap',
+            },
+            14
+          )}
+
+          {/* Prison Cell: jailed tokens render behind the vertical bars overlay */}
           <div
             style={{
               position: 'absolute',
               right: 0,
               bottom: 0,
               width: '72%',
-              height: '73%',
-              borderTop: '1px solid rgba(255,255,255,0.1)',
-              borderLeft: '1px solid rgba(255,255,255,0.1)',
+              height: '72%',
+              borderTop: '1px solid rgba(255,255,255,0.12)',
+              borderLeft: '1px solid rgba(255,255,255,0.12)',
               borderTopLeftRadius: '0.5cqw',
-              background:
-                'repeating-linear-gradient(90deg, rgba(196, 212, 238, 0.72) 0 0.36cqw, rgba(84, 102, 134, 0.62) 0.36cqw 1.15cqw)',
+              background: 'linear-gradient(180deg, #1b132e 0%, #24193c 100%)',
+              boxShadow: 'inset 0 2px 8px rgba(0,0,0,0.45)',
               display: 'flex',
               alignItems: 'flex-end',
               justifyContent: 'center',
-              paddingBottom: '0.4cqw',
+              paddingBottom: '0.35cqw',
+              overflow: 'hidden',
             }}
           >
+            {renderPlayersOnTile(
+              tile.index,
+              true,
+              {
+                inset: '0.15cqw 0.25cqw 1.4cqw 0.25cqw',
+              },
+              11
+            )}
+            {/* Vertical jail bars drawn OVER jailed players */}
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                pointerEvents: 'none',
+                zIndex: 13,
+                background:
+                  'repeating-linear-gradient(90deg, transparent 0 0.8cqw, rgba(196, 212, 238, 0.78) 0.8cqw 1.12cqw)',
+              }}
+            />
             <span
               style={{
-                fontSize: '1.15cqw',
+                position: 'relative',
+                zIndex: 14,
+                fontSize: '1.05cqw',
                 fontWeight: 700,
                 color: '#f1f5f9',
-                textShadow: '0 1px 3px rgba(0,0,0,0.9)',
+                textShadow: '0 1px 4px rgba(0,0,0,0.95)',
               }}
             >
               In Prison
             </span>
-            {renderPlayersOnTile(tile.index, true)}
           </div>
-          {renderPlayersOnTile(tile.index, false)}
         </div>
       );
     }
@@ -1097,7 +1175,19 @@ export const GameBoard: React.FC<GameBoardProps> = ({
 
             {/* Large Glossy 3D Dice Pair */}
             <div style={{ marginBottom: '1.5cqw' }}>
-              <Dice3D dice={state.dice} rolling={rolling} size="11.4cqw" />
+              <Dice3D
+                dice={state.dice}
+                rolling={rolling}
+                size="11.4cqw"
+                clickable={
+                  isMyTurn &&
+                  !rolling &&
+                  !isAnimatingMove &&
+                  (state.phase === 'awaiting_roll' ||
+                    (state.phase === 'turn_complete' && state.canRollAgain))
+                }
+                onClick={onRollDice}
+              />
             </div>
 
             {/* Contextual Action Buttons */}
@@ -1135,39 +1225,46 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 </button>
               )}
 
-              {state.phase === 'awaiting_roll' && (
+              {state.phase === 'awaiting_roll' && !rolling && (
                 <>
                   {isMyTurn ? (
                     <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '1.1cqw' }}>
                       {currentTurnPlayer.inPrison && (
-                        <>
-                          <button
-                            type="button"
-                            disabled={currentTurnPlayer.cash < 50}
-                            onClick={onPayPrison}
-                            className="ru-btn-secondary"
-                            style={{ padding: '1.1cqw 1.8cqw', fontSize: '1.65cqw' }}
-                          >
-                            <span>Pay $50</span>
-                          </button>
-                          {currentTurnPlayer.pardonCards > 0 && (
-                            <button
-                              type="button"
-                              onClick={onUsePardon}
-                              className="ru-btn-secondary"
-                              style={{ padding: '1.1cqw 1.8cqw', fontSize: '1.65cqw' }}
-                            >
-                              <span>Use Pardon ({currentTurnPlayer.pardonCards})</span>
-                            </button>
-                          )}
-                        </>
+                        <button
+                          type="button"
+                          disabled={currentTurnPlayer.cash < 50}
+                          onClick={onPayPrison}
+                          className="ru-btn-primary"
+                          style={{ padding: '1.15cqw 1.9cqw', fontSize: '1.65cqw' }}
+                        >
+                          <span>Get free for $50</span>
+                        </button>
+                      )}
+                      {currentTurnPlayer.inPrison && currentTurnPlayer.pardonCards > 0 && (
+                        <button
+                          type="button"
+                          onClick={onUsePardon}
+                          className="ru-btn-secondary"
+                          style={{ padding: '1.15cqw 1.8cqw', fontSize: '1.65cqw' }}
+                        >
+                          <span>Use Pardon ({currentTurnPlayer.pardonCards})</span>
+                        </button>
                       )}
                       <button
                         type="button"
                         disabled={rolling}
                         onClick={onRollDice}
                         className="ru-btn-primary"
-                        style={{ padding: '1.2cqw 2.4cqw', fontSize: '1.8cqw' }}
+                        style={{
+                          padding: '1.2cqw 2.4cqw',
+                          fontSize: '1.8cqw',
+                          ...(currentTurnPlayer.inPrison
+                            ? {
+                                background: 'linear-gradient(135deg, #22c55e, #16a34a)',
+                                boxShadow: '0 4px 14px rgba(34, 197, 94, 0.35)',
+                              }
+                            : {}),
+                        }}
                       >
                         <Dices size={17} />
                         <span>{currentTurnPlayer.inPrison ? 'Roll for doubles' : 'Roll the dice'}</span>
@@ -1245,30 +1342,24 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                     )}
                   </div>
                   {auctionBidder?.id === localPlayerId ? (
-                    <div style={{ display: 'flex', justifyContent: 'center', gap: '1cqw' }}>
-                      <button
-                        type="button"
-                        disabled={(localPlayer?.cash ?? 0) < state.auction.currentBid + 10}
-                        onClick={() => onAuctionBid(state.auction!.currentBid + 10)}
-                        className="ru-btn-primary"
-                        style={{ padding: '0.9cqw 1.5cqw', fontSize: '1.55cqw' }}
-                      >
-                        +${10} (${state.auction.currentBid + 10})
-                      </button>
-                      <button
-                        type="button"
-                        disabled={(localPlayer?.cash ?? 0) < state.auction.currentBid + 50}
-                        onClick={() => onAuctionBid(state.auction!.currentBid + 50)}
-                        className="ru-btn-primary"
-                        style={{ padding: '0.9cqw 1.5cqw', fontSize: '1.55cqw' }}
-                      >
-                        +${50}
-                      </button>
+                    <div style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: '0.8cqw' }}>
+                      {[2, 10, 100].map((inc) => (
+                        <button
+                          key={inc}
+                          type="button"
+                          disabled={(localPlayer?.cash ?? 0) < state.auction!.currentBid + inc}
+                          onClick={() => onAuctionBid(state.auction!.currentBid + inc)}
+                          className="ru-btn-primary"
+                          style={{ padding: '0.9cqw 1.35cqw', fontSize: '1.5cqw' }}
+                        >
+                          +${inc}
+                        </button>
+                      ))}
                       <button
                         type="button"
                         onClick={onAuctionPass}
                         className="ru-btn-coral"
-                        style={{ padding: '0.9cqw 1.5cqw', fontSize: '1.55cqw' }}
+                        style={{ padding: '0.9cqw 1.35cqw', fontSize: '1.5cqw' }}
                       >
                         Pass
                       </button>
@@ -1319,7 +1410,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 </div>
               )}
 
-              {state.phase === 'turn_complete' && !isAnimatingMove && (
+              {state.phase === 'turn_complete' && !isAnimatingMove && !rolling && (
                 <>
                   {isMyTurn ? (
                     state.canRollAgain ? (
@@ -1328,7 +1419,12 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                         disabled={rolling}
                         onClick={onRollDice}
                         className="ru-btn-primary"
-                        style={{ padding: '1.2cqw 2.4cqw', fontSize: '1.8cqw' }}
+                        style={{
+                          padding: '1.2cqw 2.4cqw',
+                          fontSize: '1.8cqw',
+                          background: 'linear-gradient(135deg, #8b5cf6, #6d28d9)',
+                          boxShadow: '0 4px 16px rgba(139, 92, 246, 0.38)',
+                        }}
                       >
                         <Dices size={16} />
                         <span>Roll again</span>

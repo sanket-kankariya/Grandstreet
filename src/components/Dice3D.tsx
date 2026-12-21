@@ -92,11 +92,17 @@ function createDieFaceTexture(value: number): THREE.CanvasTexture {
   return tex;
 }
 
+function randomTiltZ(baseSign: number): number {
+  return baseSign * (0.05 + Math.random() * 0.13);
+}
+
 interface Dice3DProps {
   dice: [number, number];
   rolling?: boolean;
   size?: number | string;
   single?: boolean;
+  clickable?: boolean;
+  onClick?: () => void;
 }
 
 export const Dice3D: React.FC<Dice3DProps> = ({
@@ -104,6 +110,8 @@ export const Dice3D: React.FC<Dice3DProps> = ({
   rolling = false,
   size = 86,
   single = false,
+  clickable = false,
+  onClick,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const stateRef = useRef({
@@ -111,6 +119,7 @@ export const Dice3D: React.FC<Dice3DProps> = ({
     rolling,
     animating: false,
     rollStartedAt: 0,
+    landingTilt: [-0.09, 0.11] as [number, number],
     startQuat: [new THREE.Quaternion(), new THREE.Quaternion()] as [
       THREE.Quaternion,
       THREE.Quaternion
@@ -137,13 +146,14 @@ export const Dice3D: React.FC<Dice3DProps> = ({
       s.animating = true;
       s.rollStartedAt = performance.now();
       s.spinAxis = [randomUnitAxis(), randomUnitAxis()];
+      s.landingTilt = [randomTiltZ(-1), randomTiltZ(1)];
       if (s.meshes[0]) s.startQuat[0].copy(s.meshes[0].quaternion);
       if (s.meshes[1]) s.startQuat[1].copy(s.meshes[1].quaternion);
-      s.targetQuat[0].copy(getFaceQuaternion(dice[0], -0.14));
-      s.targetQuat[1].copy(getFaceQuaternion(dice[1], 0.16));
+      s.targetQuat[0].copy(getFaceQuaternion(dice[0], s.landingTilt[0]));
+      s.targetQuat[1].copy(getFaceQuaternion(dice[1], s.landingTilt[1]));
     } else if (!rolling && !s.animating) {
-      if (s.meshes[0]) s.meshes[0].quaternion.copy(getFaceQuaternion(dice[0], -0.14));
-      if (s.meshes[1]) s.meshes[1].quaternion.copy(getFaceQuaternion(dice[1], 0.16));
+      if (s.meshes[0]) s.meshes[0].quaternion.copy(getFaceQuaternion(dice[0], s.landingTilt[0]));
+      if (s.meshes[1]) s.meshes[1].quaternion.copy(getFaceQuaternion(dice[1], s.landingTilt[1]));
     }
   }, [dice, rolling]);
 
@@ -223,20 +233,21 @@ export const Dice3D: React.FC<Dice3DProps> = ({
 
     const count = single ? 1 : 2;
     const xOffsets = single ? [0] : [-0.96, 0.96];
-    const tiltZs = single ? [-0.14] : [-0.14, 0.16];
+    const tiltZs = single ? [stateRef.current.landingTilt[0]] : stateRef.current.landingTilt;
 
     const meshes: THREE.Mesh[] = [];
     const shadows: THREE.Mesh[] = [];
 
     for (let i = 0; i < count; i++) {
       const dieMesh = new THREE.Mesh(geometry, materials);
-      dieMesh.position.set(xOffsets[i], 0.05, 0);
+      dieMesh.position.set(xOffsets[i], 0.08, 0);
       dieMesh.quaternion.copy(getFaceQuaternion(stateRef.current.dice[i], tiltZs[i]));
       scene.add(dieMesh);
       meshes.push(dieMesh);
 
       const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
-      shadowMesh.visible = false;
+      shadowMesh.position.set(xOffsets[i], -0.98, -0.2);
+      shadowMesh.visible = true;
       scene.add(shadowMesh);
       shadows.push(shadowMesh);
     }
@@ -252,22 +263,29 @@ export const Dice3D: React.FC<Dice3DProps> = ({
       const s = stateRef.current;
 
       if (s.animating) {
-        const t = Math.min(1, (now - s.rollStartedAt) / 370);
+        const t = Math.min(1, (now - s.rollStartedAt) / 800);
         const u = 1 - Math.pow(1 - t, 3);
-        const spinAngle = (1 - u) * Math.PI * 2;
-        const arc = Math.sin(t * Math.PI);
+        const spinAngle = (1 - u) * Math.PI * 5;
+        // Main toss arc + subtle landing bounce
+        const mainArc = t < 0.82 ? Math.sin((t / 0.82) * Math.PI) : 0;
+        const bounceArc = t >= 0.82 ? Math.sin(((t - 0.82) / 0.18) * Math.PI) * 0.16 : 0;
+        const arc = mainArc + bounceArc;
 
         for (let i = 0; i < meshes.length; i++) {
           spinQ.setFromAxisAngle(s.spinAxis[i], spinAngle);
           baseQ.copy(s.startQuat[i]).slerp(s.targetQuat[i], u);
           meshes[i].quaternion.copy(spinQ).multiply(baseQ);
-          meshes[i].position.y = 0.1 + arc * 0.85;
-          const sc = 1 - arc * 0.34;
+          meshes[i].position.y = 0.08 + arc * 0.92;
+          const sc = 1 - arc * 0.36;
           shadows[i].scale.set(sc, sc, 1);
         }
 
         if (t >= 1) {
           s.animating = false;
+          for (let i = 0; i < meshes.length; i++) {
+            meshes[i].position.y = 0.08;
+            shadows[i].scale.set(1, 1, 1);
+          }
         }
       }
 
@@ -305,12 +323,28 @@ export const Dice3D: React.FC<Dice3DProps> = ({
   return (
     <div
       ref={containerRef}
-      className="three-dice-canvas-wrap"
+      role={clickable ? 'button' : undefined}
+      tabIndex={clickable ? 0 : undefined}
+      aria-label={clickable ? 'Roll the dice' : undefined}
+      onClick={clickable ? onClick : undefined}
+      onKeyDown={
+        clickable && onClick
+          ? (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onClick();
+              }
+            }
+          : undefined
+      }
+      className={`three-dice-canvas-wrap${clickable ? ' is-clickable' : ''}`}
       style={{
         width,
         height,
         position: 'relative',
-        pointerEvents: 'none',
+        pointerEvents: clickable ? 'auto' : 'none',
+        cursor: clickable ? 'pointer' : 'default',
+        transition: 'transform 140ms ease',
       }}
     />
   );

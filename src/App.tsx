@@ -49,6 +49,7 @@ import {
 } from './components/GameModals';
 import { HomeView } from './components/HomeView';
 import { LeftSidebar } from './components/LeftSidebar';
+import { MobileBottomDock, MobileTopPlayers } from './components/MobileChrome';
 import { RightSidebar } from './components/RightSidebar';
 import { TradeModal } from './components/TradeModal';
 
@@ -96,6 +97,30 @@ export function App() {
 
   const [muted, setMuted] = useState(false);
   const [zoomed, setZoomed] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth <= 900 : false
+  );
+
+  useEffect(() => {
+    const onResize = () => setIsMobile(window.innerWidth <= 900);
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    window.addEventListener('resize', onResize);
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      document.removeEventListener('fullscreenchange', onFsChange);
+    };
+  }, []);
+
+  const handleToggleFullscreen = useCallback(() => {
+    if (typeof document === 'undefined') return;
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  }, []);
   const [rolling, setRolling] = useState(false);
   const [rollingDice, setRollingDice] = useState<[number, number] | null>(null);
   const [glidingMove, setGlidingMove] = useState<{
@@ -242,7 +267,7 @@ export function App() {
         else if (next.pendingDebt || next.players[next.currentPlayerIndex]?.inPrison) sound.playAlert();
         return next;
       });
-    }, 460);
+    }, 840);
   }, [commitState, rolling]);
 
   // Smooth single-glide ("zoop") movement whenever a player's board position changes
@@ -373,8 +398,10 @@ export function App() {
         gameState.phase === 'awaiting_roll' ||
         (gameState.phase === 'turn_complete' && gameState.canRollAgain);
       const delay = needsRollTumble ? 620 : 680;
+      const botWillPayPrison =
+        activePlayer.inPrison && activePlayer.prisonTurns >= 1 && activePlayer.cash >= 350;
       const timer = window.setTimeout(() => {
-        if (needsRollTumble && !activePlayer.inPrison) {
+        if (needsRollTumble && !botWillPayPrison) {
           const forced: [number, number] = [
             Math.floor(Math.random() * 6) + 1,
             Math.floor(Math.random() * 6) + 1,
@@ -386,7 +413,7 @@ export function App() {
             setRolling(false);
             setRollingDice(null);
             commitState((prev) => stepBotTurnAction(prev, forced));
-          }, 380);
+          }, 760);
           return;
         }
         commitState((prev) => {
@@ -489,25 +516,47 @@ export function App() {
           'radial-gradient(circle at 50% 45%, #1d122d 0%, #140c1f 75%, #0e0716 100%)',
       }}
     >
-      <LeftSidebar
-        roomId={gameState.roomId}
-        joined={joined}
-        inActiveGame={gameState.phase !== 'lobby'}
-        localPlayerId={localPlayerId}
-        chat={gameState.chat}
-        muted={muted}
-        zoomed={zoomed}
-        onGoHome={() => {
-          window.location.hash = '';
-          setRoomId(null);
-          setGameState(null);
-        }}
-        onToggleMute={handleToggleMute}
-        onToggleZoom={() => setZoomed(!zoomed)}
-        onOpenRules={() => setShowRulesModal(true)}
-        onOpenSettingsModal={() => setShowSettingsModal(true)}
-        onSendChat={(text) => commitState((prev) => addChatMessage(prev, localPlayerId, text))}
-      />
+      {isMobile ? (
+        <MobileTopPlayers
+          state={gameState}
+          localPlayerId={localPlayerId}
+          muted={muted}
+          isFullscreen={isFullscreen}
+          onGoHome={() => {
+            window.location.hash = '';
+            setRoomId(null);
+            setGameState(null);
+          }}
+          onToggleMute={handleToggleMute}
+          onToggleFullscreen={handleToggleFullscreen}
+          onAddBot={() =>
+            commitState((prev) => addBotPlayers(prev, Math.min(prev.settings.maxPlayers, prev.players.length + 1)))
+          }
+          onChangeAppearance={() => setPickingAppearance(true)}
+        />
+      ) : (
+        <LeftSidebar
+          roomId={gameState.roomId}
+          joined={joined}
+          inActiveGame={gameState.phase !== 'lobby'}
+          localPlayerId={localPlayerId}
+          chat={gameState.chat}
+          muted={muted}
+          zoomed={zoomed}
+          isFullscreen={isFullscreen}
+          onGoHome={() => {
+            window.location.hash = '';
+            setRoomId(null);
+            setGameState(null);
+          }}
+          onToggleMute={handleToggleMute}
+          onToggleZoom={() => setZoomed(!zoomed)}
+          onToggleFullscreen={handleToggleFullscreen}
+          onOpenRules={() => setShowRulesModal(true)}
+          onOpenSettingsModal={() => setShowSettingsModal(true)}
+          onSendChat={(text) => commitState((prev) => addChatMessage(prev, localPlayerId, text))}
+        />
+      )}
 
       {pickingAppearance ? (
         <AppearancePicker
@@ -572,27 +621,49 @@ export function App() {
         />
       )}
 
-      <RightSidebar
-        state={gameState}
-        localPlayerId={localPlayerId}
-        joined={joined}
-        onUpdateSettings={(patch) => commitState((prev) => updateRoomSettings(prev, patch))}
-        onChangeAppearance={() => setPickingAppearance(true)}
-        onAddBot={() =>
-          commitState((prev) => addBotPlayers(prev, Math.min(prev.settings.maxPlayers, prev.players.length + 1)))
-        }
-        onOpenBankruptModal={() => setShowBankruptModal(true)}
-        onOpenCreateTrade={() => {
-          setInspectingTradeId(null);
-          setShowTradeModal(true);
-        }}
-        onInspectTrade={(id) => {
-          setInspectingTradeId(id);
-          setShowTradeModal(true);
-        }}
-        onCancelTrade={(id) => commitState((prev) => cancelTradeOffer(prev, id))}
-        onSelectProperty={(tile) => setSelectedTile(tile)}
-      />
+      {isMobile ? (
+        <MobileBottomDock
+          state={gameState}
+          localPlayerId={localPlayerId}
+          joined={joined}
+          chat={gameState.chat}
+          onOpenBankruptModal={() => setShowBankruptModal(true)}
+          onOpenCreateTrade={() => {
+            setInspectingTradeId(null);
+            setShowTradeModal(true);
+          }}
+          onInspectTrade={(id) => {
+            setInspectingTradeId(id);
+            setShowTradeModal(true);
+          }}
+          onSelectProperty={(tile) => setSelectedTile(tile)}
+          onUpdateSettings={(patch) => commitState((prev) => updateRoomSettings(prev, patch))}
+          onOpenRules={() => setShowRulesModal(true)}
+          onSendChat={(text) => commitState((prev) => addChatMessage(prev, localPlayerId, text))}
+        />
+      ) : (
+        <RightSidebar
+          state={gameState}
+          localPlayerId={localPlayerId}
+          joined={joined}
+          onUpdateSettings={(patch) => commitState((prev) => updateRoomSettings(prev, patch))}
+          onChangeAppearance={() => setPickingAppearance(true)}
+          onAddBot={() =>
+            commitState((prev) => addBotPlayers(prev, Math.min(prev.settings.maxPlayers, prev.players.length + 1)))
+          }
+          onOpenBankruptModal={() => setShowBankruptModal(true)}
+          onOpenCreateTrade={() => {
+            setInspectingTradeId(null);
+            setShowTradeModal(true);
+          }}
+          onInspectTrade={(id) => {
+            setInspectingTradeId(id);
+            setShowTradeModal(true);
+          }}
+          onCancelTrade={(id) => commitState((prev) => cancelTradeOffer(prev, id))}
+          onSelectProperty={(tile) => setSelectedTile(tile)}
+        />
+      )}
 
       {showSettingsModal && (
         <RoomSettingsModal
