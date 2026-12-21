@@ -17,7 +17,7 @@ function readBool(key: string, fallback: boolean): boolean {
 }
 
 function readVolume(): number {
-  if (typeof window === 'undefined') return 0.75;
+  if (typeof window === 'undefined') return 1.0;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEYS.volume);
     if (raw !== null) {
@@ -27,7 +27,7 @@ function readVolume(): number {
   } catch {
     // ignore storage errors
   }
-  return 0.75;
+  return 1.0;
 }
 
 function writeStorage(key: string, value: string): void {
@@ -39,8 +39,11 @@ function writeStorage(key: string, value: string): void {
   }
 }
 
+const GAIN_BOOST = 2.0;
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
+  private masterNode: DynamicsCompressorNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private _muted = readBool(STORAGE_KEYS.muted, false);
   private _volume = readVolume();
@@ -88,12 +91,24 @@ class SoundEngine {
         (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (AudioCtx) {
         this.ctx = new AudioCtx();
+        const comp = this.ctx.createDynamicsCompressor();
+        comp.threshold.setValueAtTime(-10, this.ctx.currentTime);
+        comp.knee.setValueAtTime(12, this.ctx.currentTime);
+        comp.ratio.setValueAtTime(4, this.ctx.currentTime);
+        comp.attack.setValueAtTime(0.003, this.ctx.currentTime);
+        comp.release.setValueAtTime(0.15, this.ctx.currentTime);
+        comp.connect(this.ctx.destination);
+        this.masterNode = comp;
       }
     }
     if (this.ctx && this.ctx.state === 'suspended') {
       void this.ctx.resume().catch(() => {});
     }
     return this.ctx;
+  }
+
+  private getOutputNode(ctx: AudioContext): AudioNode {
+    return this.masterNode ?? ctx.destination;
   }
 
   private getNoiseBuffer(ctx: AudioContext): AudioBuffer {
@@ -129,12 +144,12 @@ class SoundEngine {
     if (endFreq !== undefined) {
       osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
     }
-    const peak = Math.max(0.001, volume * this._volume);
+    const peak = Math.max(0.001, volume * this._volume * GAIN_BOOST);
     gain.gain.setValueAtTime(0.0001, now);
     gain.gain.linearRampToValueAtTime(peak, now + Math.min(0.012, duration * 0.25));
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getOutputNode(ctx));
     osc.start(now);
     osc.stop(now + duration + 0.02);
   }
@@ -157,12 +172,12 @@ class SoundEngine {
     filter.frequency.setValueAtTime(filterFreq, now);
     filter.Q.setValueAtTime(q, now);
     const gain = ctx.createGain();
-    const peak = Math.max(0.001, volume * this._volume);
+    const peak = Math.max(0.001, volume * this._volume * GAIN_BOOST);
     gain.gain.setValueAtTime(peak, now);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getOutputNode(ctx));
     src.start(now);
     src.stop(now + duration + 0.02);
   }
