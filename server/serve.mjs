@@ -73,6 +73,12 @@ export function startServer({ port = 3001, host = '127.0.0.1', staticDir = distD
       return;
     }
 
+    if (path === '/healthz') {
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(req.method === 'HEAD' ? undefined : 'ok');
+      return;
+    }
+
     // Real public room listing for AllRoomsModal
     if (path === '/api/rooms') {
       const body = JSON.stringify({ rooms: lobby.listPublicRooms() });
@@ -156,7 +162,9 @@ export function startServer({ port = 3001, host = '127.0.0.1', staticDir = distD
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2);
   const port = Number(args.find((a) => /^\d+$/.test(a)) || process.env.PORT || 3001);
-  const host = args.includes('--lan') ? '0.0.0.0' : process.env.HOST || '127.0.0.1';
+  const host = args.includes('--lan')
+    ? '0.0.0.0'
+    : process.env.HOST || (process.env.PORT ? '0.0.0.0' : '127.0.0.1');
   startServer({ port, host }).then(() => {
     console.log(`Grandstreet server running at http://${host === '0.0.0.0' ? 'localhost' : host}:${port}/`);
     console.log(`WebSocket endpoint: ws://${host === '0.0.0.0' ? 'localhost' : host}:${port}/ws`);
