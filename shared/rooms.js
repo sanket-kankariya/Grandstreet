@@ -79,10 +79,23 @@ function cleanSettings(s) {
   }
   return out;
 }
-/** What clients see: no RNG seed and no deck order (they would reveal upcoming dice and cards). */
+/** What clients see: no RNG seed and no deck order (they would reveal upcoming dice and cards).
+ *  Also omits static tile metadata (clients rebuild it from shared/board.js via validate.js)
+ *  and trims log/fx tails so every WebSocket broadcast stays tiny and snappy. */
 function publicState(s) {
-  const { rng, decks, ...rest } = s;
-  return { ...rest, decks: Object.fromEntries(Object.entries(decks).map(([k, d]) => [k, { pardonHolder: d.pardonHolder }])) };
+  const { rng, decks, blocks, log, fx, ...rest } = s;
+  return {
+    ...rest,
+    blocks: blocks.map((b) => ({
+      index: b.index,
+      ...(b.ownerId !== undefined ? { ownerId: b.ownerId } : {}),
+      ...(b.mortgaged !== undefined ? { mortgaged: b.mortgaged } : {}),
+      ...(b.level !== undefined ? { level: b.level } : {}),
+    })),
+    log: log.length > 60 ? log.slice(-60) : log,
+    fx: fx.length > 20 ? fx.slice(-20) : fx,
+    decks: Object.fromEntries(Object.entries(decks).map(([k, d]) => [k, { pardonHolder: d.pardonHolder }])),
+  };
 }
 
 // ---------- rooms ----------

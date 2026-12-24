@@ -83,6 +83,7 @@ export function App() {
   const glideTimerRef = useRef<number | null>(null);
   const rollTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const localRollStartedRef = useRef<boolean>(false);
   const pendingJoinCodeRef = useRef<string | null>(getRoomIdFromHash());
   const prevSoundSnapRef = useRef<{
     roomId: string | null;
@@ -185,10 +186,12 @@ export function App() {
           lastFxSeqRef.current = adapted.latestFxSeq;
 
           if (adapted.didRollDice) {
+            const wasLocalRoll = localRollStartedRef.current;
+            localRollStartedRef.current = false;
             setRolling(true);
-            sound.playDiceRoll();
+            if (!wasLocalRoll) sound.playDiceRoll();
             if (rollTimerRef.current) window.clearTimeout(rollTimerRef.current);
-            rollTimerRef.current = window.setTimeout(() => setRolling(false), 780);
+            rollTimerRef.current = window.setTimeout(() => setRolling(false), wasLocalRoll ? 420 : 780);
           }
 
           if (adapted.newCardPopup) {
@@ -202,6 +205,8 @@ export function App() {
         });
       },
       onError: (errMsg) => {
+        localRollStartedRef.current = false;
+        setRolling(false);
         showToast(errMsg);
       },
       onKicked: () => {
@@ -675,6 +680,14 @@ export function App() {
           onStartGame={() => clientRef.current?.send({ t: 'start' })}
           onRollDice={() => {
             if (rolling) return;
+            localRollStartedRef.current = true;
+            setRolling(true);
+            sound.playDiceRoll();
+            if (rollTimerRef.current) window.clearTimeout(rollTimerRef.current);
+            rollTimerRef.current = window.setTimeout(() => {
+              localRollStartedRef.current = false;
+              setRolling(false);
+            }, 2500);
             sendAction({ type: 'roll' });
           }}
           onBuyProperty={() => {
