@@ -84,6 +84,10 @@ export function App() {
   const rollTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const localRollStartedRef = useRef<boolean>(false);
+  const pendingPostRollRef = useRef<{
+    gameState: GameState;
+    newCardPopup: GameState['activeCardPopup'];
+  } | null>(null);
   const pendingJoinCodeRef = useRef<string | null>(getRoomIdFromHash());
   const prevSoundSnapRef = useRef<{
     roomId: string | null;
@@ -111,6 +115,13 @@ export function App() {
     : 'spectator';
 
   const leaveToHome = useCallback(() => {
+    if (rollTimerRef.current) {
+      window.clearTimeout(rollTimerRef.current);
+      rollTimerRef.current = null;
+    }
+    pendingPostRollRef.current = null;
+    localRollStartedRef.current = false;
+    setRolling(false);
     clientRef.current?.send({ t: 'leave' });
     roomRef.current = null;
     lastServerStateRef.current = null;
@@ -185,13 +196,50 @@ export function App() {
           );
           lastFxSeqRef.current = adapted.latestFxSeq;
 
-          if (adapted.didRollDice) {
+          if (adapted.didRollDice && prev && prev.phase !== 'lobby') {
             const wasLocalRoll = localRollStartedRef.current;
             localRollStartedRef.current = false;
+            const settleMs = wasLocalRoll ? 480 : 760;
+
+            // Queue the full post-roll state so the player moves ONLY AFTER the dice finish rolling.
+            pendingPostRollRef.current = {
+              gameState: adapted.gameState,
+              newCardPopup: adapted.newCardPopup,
+            };
             setRolling(true);
             if (!wasLocalRoll) sound.playDiceRoll();
+
             if (rollTimerRef.current) window.clearTimeout(rollTimerRef.current);
-            rollTimerRef.current = window.setTimeout(() => setRolling(false), wasLocalRoll ? 420 : 780);
+            rollTimerRef.current = window.setTimeout(() => {
+              rollTimerRef.current = null;
+              setRolling(false);
+              const queued = pendingPostRollRef.current;
+              pendingPostRollRef.current = null;
+              if (queued) {
+                if (queued.newCardPopup) sound.playCard();
+                setGameState((cur) => ({
+                  ...queued.gameState,
+                  activeCardPopup: queued.newCardPopup ?? cur?.activeCardPopup ?? null,
+                }));
+              }
+            }, settleMs);
+
+            // Show the target dice immediately so the 3D dice tumble toward the real server result,
+            // while keeping tokens, cash, and landing controls frozen until the roll completes.
+            return {
+              ...prev,
+              dice: adapted.gameState.dice,
+            };
+          }
+
+          // If a newer server state arrives while the dice are still finishing, keep it queued
+          // so the player still moves strictly after the dice settle.
+          if (pendingPostRollRef.current) {
+            pendingPostRollRef.current = {
+              gameState: adapted.gameState,
+              newCardPopup: adapted.newCardPopup ?? pendingPostRollRef.current.newCardPopup,
+            };
+            return prev;
           }
 
           if (adapted.newCardPopup) {
