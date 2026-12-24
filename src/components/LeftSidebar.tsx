@@ -81,7 +81,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
       ? `${window.location.origin}/#/room/${roomId}`
       : `https://grandstreet.io/room/${roomId}`;
 
-  const displayUrl = `https://grandstreet.io/room/${roomId}`;
+  const displayUrl = shareUrl;
 
   const handleCopy = async () => {
     try {
